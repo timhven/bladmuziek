@@ -1,5 +1,5 @@
 // Zorgt dat de app ook zonder internet werkt.
-const VERSION = 'bladmuziek-v6';
+const VERSION = 'bladmuziek-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/ui.js', 'js/imaging.js', 'js/cropper.js', 'js/viewer.js', 'js/backup.js',
@@ -29,7 +29,8 @@ self.addEventListener('fetch', (e) => {
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     try {
-      const res = await fetch(req);
+      // eigen bestanden altijd even bij de server controleren, zodat een nieuwe versie meteen binnenkomt
+      const res = await fetch(req, sameOrigin ? { cache: 'no-cache' } : undefined);
       if (res.ok) cache.put(req, res.clone());
       return res;
     } catch {

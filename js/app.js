@@ -460,6 +460,8 @@ async function playView(id, startPage) {
   if (!pages.length) return go('#/piece/' + id);
   piece.lastOpened = Date.now();
   await db.putPiece(piece);
+  // stond er al een leesweergave open (bijv. ander stuk of andere startbladzijde)? eerst sluiten
+  if (viewer) { const old = viewer; viewer = null; old.exit(); }
   app.replaceChildren();
   const start = { page: startPage != null && startPage !== '' ? Number(startPage) : (piece.lastPosition?.page || 0) };
   viewer = openViewer({
