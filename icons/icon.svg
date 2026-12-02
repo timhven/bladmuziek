@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="0" fill="#5b3fd1"/>
+  <rect x="120" y="86" width="272" height="340" rx="18" fill="#ffffff"/>
+  <g stroke="#1f1b2e" stroke-width="6">
+    <line x1="150" y1="170" x2="362" y2="170"/><line x1="150" y1="188" x2="362" y2="188"/>
+    <line x1="150" y1="206" x2="362" y2="206"/><line x1="150" y1="224" x2="362" y2="224"/>
+    <line x1="150" y1="242" x2="362" y2="242"/>
+  </g>
+  <g fill="#1f1b2e">
+    <ellipse cx="210" cy="233" rx="16" ry="12" transform="rotate(-20 210 233)"/>
+    <ellipse cx="290" cy="215" rx="16" ry="12" transform="rotate(-20 290 215)"/>
+    <rect x="221" y="150" width="6" height="82"/><rect x="301" y="132" width="6" height="82"/>
+    <polygon points="221,146 307,128 307,140 221,158"/>
+  </g>
+  <g fill="#1f1b2e">
+    <rect x="150" y="300" width="212" height="96" rx="6" fill="#ece7ff"/>
+    <rect x="178" y="300" width="18" height="58"/><rect x="214" y="300" width="18" height="58"/>
+    <rect x="270" y="300" width="18" height="58"/><rect x="306" y="300" width="18" height="58"/>
+  </g>
+</svg>
