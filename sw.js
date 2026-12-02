@@ -1,5 +1,5 @@
 // Zorgt dat de app ook zonder internet werkt.
-const VERSION = 'bladmuziek-v5';
+const VERSION = 'bladmuziek-v6';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/ui.js', 'js/imaging.js', 'js/cropper.js', 'js/viewer.js', 'js/backup.js',

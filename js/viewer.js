@@ -85,6 +85,8 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     const med = ratios[Math.floor(ratios.length / 2)] || 0.2;
     slotN = Math.max(s.lines, Math.min(8, Math.floor(vh / (cw * med))));
     slotH = vh / slotN;
+    // ruimte onderaan zodat ook het laatste scherm met de laatste (paar) regels bovenaan kan staan
+    slotList.style.paddingBottom = (slotN - 1) * slotH + 'px';
     for (const { page, sy, el, clip, img } of slots) {
       const p = pages[page];
       const rw = (sy.r - sy.l) * p.w, rh = (sy.inkBottom - sy.inkTop) * p.h;
@@ -253,13 +255,11 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
   const PAD = 4;
   function scrollNext(dir) {
     if (root.classList.contains('slots')) {
-      // Precies per regel: de onderste regel (die je nu speelt) gaat naar boven,
-      // daaronder komen de volgende regels. Terug werkt andersom.
+      // Per tik een heel nieuw scherm: de eerstvolgende N regels (geen herhaling).
+      // Terug: het vorige scherm.
       const k = slotIndex();
-      const step = Math.max(1, slotN - 1);
-      const last = Math.max(0, slots.length - slotN);
-      const to = dir > 0 ? Math.min(last, k + step) : Math.max(0, k - step);
-      if (to === k) return flashEnd();
+      const to = dir > 0 ? k + slotN : Math.max(0, k - slotN);
+      if (to >= slots.length || to === k) return flashEnd();
       animateScroll(to * slotH, 220);
       if (dir > 0) flashSystem({ top: to * slotH, bottom: (to + 1) * slotH });
       return;
