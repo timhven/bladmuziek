@@ -11,8 +11,8 @@
 //     zodat potloodstreepjes midden op de bladzijde niet meetellen.
 import { makeCanvas, loadImage } from './imaging.js';
 
-export const LAYOUT_VERSION = 7;
-const WORK_W = 1000;
+export const LAYOUT_VERSION = 8;
+const WORK_W = 1400;   // werkbreedte: breed genoeg dat ook dunne lijnen uit digitale PDF's zichtbaar blijven
 const STRIPS = 10;
 
 function binarize(img) {
@@ -25,7 +25,7 @@ function binarize(img) {
   ctx.drawImage(img, 0, 0, W, H);
   const d = ctx.getImageData(0, 0, W, H).data;
   const dark = new Uint8Array(W * H);
-  for (let i = 0, j = 0; j < dark.length; i += 4, j++) dark[j] = (d[i] + d[i + 1] + d[i + 2]) < 3 * 160 ? 1 : 0;
+  for (let i = 0, j = 0; j < dark.length; i += 4, j++) dark[j] = (d[i] + d[i + 1] + d[i + 2]) < 3 * 200 ? 1 : 0;
   return { dark, W, H };
 }
 
@@ -45,7 +45,7 @@ function stavesInStrip(dark, W, H, x0, x1) {
     if (cov[y] >= 0.6) {
       let y1 = y, best = y;
       while (y1 + 1 < H && cov[y1 + 1] >= 0.6) { y1++; if (cov[y1] > cov[best]) best = y1; }
-      if (y1 - y <= 6) lines.push(best + 0.5); // dikke balken (waardestrepen) overslaan
+      if (y1 - y <= 8) lines.push(best + 0.5); // dikke balken (waardestrepen) overslaan
       y = y1 + 1;
     } else y++;
   }
@@ -59,7 +59,7 @@ function stavesInStrip(dark, W, H, x0, x1) {
       const gaps = [];
       for (let j = i; j < i + k; j++) gaps.push(lines[j + 1] - lines[j]);
       const mn = Math.min(...gaps), mx = Math.max(...gaps);
-      if (mn >= 3 && mx <= mn * 1.45 && mx <= 40) { best = { top: lines[i], bottom: lines[i + k], sp: (lines[i + k] - lines[i]) / k }; break; }
+      if (mn >= 3 && mx <= mn * 1.45 && mx <= 56) { best = { top: lines[i], bottom: lines[i + k], sp: (lines[i + k] - lines[i]) / k }; break; }
     }
     if (best) {
       // een 4-lijn-treffer uitbreiden als de 5e lijn er (bijna) ook is
@@ -95,15 +95,24 @@ export function detectLayout(img) {
     } else clusters.push({ mid, items: [st] });
   }
   const minStrips = Math.max(2, Math.round(STRIPS * 0.3));
+  const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
   const staves = clusters
     .filter((c) => new Set(c.items.map((x) => x.strip)).size >= minStrips)
-    .map((c) => ({
-      top: Math.min(...c.items.map((x) => x.top)),
-      bottom: Math.max(...c.items.map((x) => x.bottom)),
-      sp: c.items.reduce((a, b) => a + b.sp, 0) / c.items.length,
-      sL: Math.min(...c.items.map((x) => x.strip)),
-      sR: Math.max(...c.items.map((x) => x.strip)),
-    }));
+    .map((c) => {
+      // uitschieters negeren: een strook die een veel te hoge "notenbalk" meet (bijv. door een balk
+      // of waardestreep tussen twee notenbalken) mag het geheel niet verstoren
+      const hMed = median(c.items.map((x) => x.bottom - x.top));
+      const midMed = median(c.items.map((x) => (x.top + x.bottom) / 2));
+      const ok = c.items.filter((x) => x.bottom - x.top <= hMed * 1.3 && Math.abs((x.top + x.bottom) / 2 - midMed) <= x.sp * 1.5);
+      const items = ok.length ? ok : c.items;
+      return {
+        top: Math.min(...items.map((x) => x.top)),
+        bottom: Math.max(...items.map((x) => x.bottom)),
+        sp: items.reduce((a, b) => a + b.sp, 0) / items.length,
+        sL: Math.min(...items.map((x) => x.strip)),
+        sR: Math.max(...items.map((x) => x.strip)),
+      };
+    });
   if (!staves.length) return { systems: [], left: 0, right: 1, firstStaff: null };
 
   // linker- en rechterkant van de notenbalken
@@ -114,9 +123,9 @@ export function detectLayout(img) {
     // zolang de lijnen doorgaan (kleine onderbrekingen toegestaan)
     const xL = Math.round(m0 + (st.sL + 0.5) * sw), xR = Math.round(m0 + (st.sR + 0.5) * sw);
     let l = xL, r = xR, miss = 0;
-    for (let x = xL; x >= 0; x--) { if (colHas(x)) { l = x; miss = 0; } else if (++miss > 12) break; }
+    for (let x = xL; x >= 0; x--) { if (colHas(x)) { l = x; miss = 0; } else if (++miss > 17) break; }
     miss = 0;
-    for (let x = xR; x < W; x++) { if (colHas(x)) { r = x; miss = 0; } else if (++miss > 12) break; }
+    for (let x = xR; x < W; x++) { if (colHas(x)) { r = x; miss = 0; } else if (++miss > 17) break; }
     return { l, r };
   };
   for (const st of staves) Object.assign(st, extent(st));
@@ -146,6 +155,28 @@ export function detectLayout(img) {
     } else { groups.push(g); g = start(staves[i]); }
   }
   groups.push(g);
+
+  // Vangnet: zijn de meeste regels paren (piano) maar staan er nog losse balken tussen?
+  // Twee losse balken vlak onder elkaar, met een tussenruimte zoals binnen de andere paren, horen samen.
+  const pairs = groups.filter((x) => x.n === 2);
+  if (pairs.length >= 1) {
+    const innerGap = pairs.map((x) => {
+      const inPair = staves.filter((s) => s.top >= x.top - 1 && s.bottom <= x.bottom + 1);
+      return inPair.length === 2 ? inPair[1].top - inPair[0].bottom : null;
+    }).filter((v) => v != null);
+    const outerGap = [];
+    for (let i = 1; i < groups.length; i++) outerGap.push(groups[i].top - groups[i - 1].bottom);
+    const avg = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+    const inner = avg(innerGap), outerPairs = [];
+    for (let i = 1; i < groups.length; i++) if (groups[i].n === 2 || groups[i - 1].n === 2) outerPairs.push(groups[i].top - groups[i - 1].bottom);
+    const limit = (inner + (outerPairs.length ? avg(outerPairs) : inner * 2)) / 2;
+    for (let i = 0; i < groups.length - 1; i++) {
+      const a = groups[i], b = groups[i + 1];
+      if (a.n === 1 && b.n === 1 && b.top - a.bottom <= limit) {
+        groups.splice(i, 2, { top: a.top, bottom: b.bottom, n: 2, l: Math.min(a.l, b.l), r: Math.max(a.r, b.r) });
+      }
+    }
+  }
 
   // Vangnet voor piano: werd niets verbonden maar zijn het paren? Dan per twee samenvoegen.
   let systems = groups;
