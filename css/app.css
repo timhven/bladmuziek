@@ -43,7 +43,7 @@ body.playing #app { display: none; }
 /* ---------- algemene onderdelen ---------- */
 .topbar {
   position: sticky; top: 0; z-index: 5;
-  display: grid; grid-template-columns: 48px 1fr 48px; align-items: center;
+  display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center;
   padding: calc(env(safe-area-inset-top) + 6px) 8px 6px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
@@ -122,11 +122,12 @@ body.playing #app { display: none; }
 .seg.on { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* ---------- overzicht ---------- */
-.toolbar { display: flex; gap: 8px; }
+.toolbar { display: flex; gap: 8px; min-width: 0; }
+.toolbar .search { min-width: 0; }
 .search { flex: 1; }
-.piece-list { display: grid; gap: 10px; margin-top: 12px; }
+.piece-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px; }
 .piece-card {
-  position: relative; display: flex; gap: 12px; align-items: center; text-align: left;
+  position: relative; min-width: 0; display: flex; gap: 12px; align-items: center; text-align: left;
   padding: 10px; border-radius: var(--radius); border: 1px solid var(--line);
   background: var(--surface); box-shadow: var(--shadow); cursor: pointer; width: 100%;
 }
