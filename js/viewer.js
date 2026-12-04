@@ -4,8 +4,9 @@
 //  - 'page':   één bladzijde per keer, met optioneel halve-pagina-omslag
 import { h, blobUrl } from './ui.js';
 import { applyLayout, LAYOUT_VERSION } from './systems.js';
+import { startGestures } from './gestures.js';
 
-export const DEFAULT_VIEW = { mode: 'scroll', snap: true, lines: 3, stretch: 2, step: 0.75, halfTurn: true, backZone: 0.33 };
+export const DEFAULT_VIEW = { mode: 'scroll', snap: true, lines: 3, stretch: 2, gestures: 'off', gestureSens: 'normaal', gestureFlip: false, step: 0.75, halfTurn: true, backZone: 0.33 };
 
 export function openViewer({ piece, pages, settings, start, onExit, onPosition, onSettings, onLayout }) {
   const s = { ...DEFAULT_VIEW, ...settings };
@@ -168,16 +169,26 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
   } });
   const syncStretch = () => { stretchBtn.textContent = s.stretch > 1 ? '↔ Breed' : '↔ Origineel'; };
   syncStretch();
+  // omslaan met hoofd of mond (aan/uit)
+  let lastGesture = s.gestures !== 'off' ? s.gestures : 'turn';
+  const gestBtn = h('button', { class: 'v-btn', type: 'button', onclick: () => {
+    if (s.gestures !== 'off') { lastGesture = s.gestures; s.gestures = 'off'; } else s.gestures = lastGesture;
+    onSettings?.({ gestures: s.gestures });
+    syncGestures();
+    keepBar();
+  } });
+  const camDot = h('div', { class: 'v-cam', hidden: true, 'aria-hidden': 'true' });
   const bar = h('div', { class: 'v-bar' },
     h('button', { class: 'v-btn', type: 'button', onclick: exit, 'aria-label': 'Terug' }, '←'),
     h('span', { class: 'v-title' }, piece.title),
     counter,
     linesBtn,
     stretchBtn,
+    gestBtn,
     modeBtn,
     h('button', { class: 'v-btn', type: 'button', onclick: () => { toggleFullscreen(); keepBar(); }, 'aria-label': 'Volledig scherm' }, '⛶'));
   const pageBadge = h('div', { class: 'v-badge' });
-  const root = h('div', { class: 'viewer' }, scrollBox, pagedBox, bar, pageBadge);
+  const root = h('div', { class: 'viewer' }, scrollBox, pagedBox, bar, pageBadge, camDot);
   document.body.append(root);
   document.body.classList.add('playing');
 
@@ -430,12 +441,42 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     window.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onVis);
     ro.disconnect();
+    gest?.stop(); gest = null;
     clearTimeout(barTimer); clearTimeout(posTimer);
     lock?.release?.().catch(() => {});
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     root.remove();
     document.body.classList.remove('playing');
     onExit?.();
+  }
+
+  // ---------- omslaan zonder handen ----------
+  let gest = null, gestToken = 0;
+  async function syncGestures() {
+    gestBtn.textContent = s.gestures === 'mouth' ? '😗 Mond: aan' : s.gestures === 'turn' ? '🙂 Hoofd: aan' : '🙂 Gebaren: uit';
+    gest?.stop(); gest = null;
+    const my = ++gestToken;
+    if (s.gestures === 'off' || !active) { camDot.hidden = true; return; }
+    camDot.hidden = false; camDot.dataset.state = 'laden'; camDot.title = 'Camera wordt gestart…';
+    const g = await startGestures({
+      mode: s.gestures, sensitivity: s.gestureSens, flip: s.gestureFlip,
+      onGesture: (dir) => {
+        if (!active) return;
+        camDot.dataset.flash = dir; setTimeout(() => { delete camDot.dataset.flash; }, 400);
+        dir === 'next' ? next() : prev();
+      },
+      onStatus: (state, msg) => {
+        camDot.dataset.state = state;
+        camDot.title = msg || (state === 'ok' ? 'Gezicht gevonden' : state === 'geen-gezicht' ? 'Geen gezicht in beeld' : '');
+        if (state === 'fout') { camDot.textContent = '!'; keepBar(); showMsg(msg); }
+      },
+    });
+    if (my !== gestToken || !active) g.stop(); else gest = g;
+  }
+  function showMsg(text) {
+    const m = h('div', { class: 'v-msg' }, text);
+    root.append(m);
+    setTimeout(() => m.remove(), 5000);
   }
 
   // ---------- start ----------
@@ -448,6 +489,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     updateCounter();
   }
   keepBar();
+  syncGestures();
 
   return { exit, next, prev };
 }

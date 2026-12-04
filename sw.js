@@ -1,9 +1,9 @@
 // Zorgt dat de app ook zonder internet werkt.
-const VERSION = 'bladmuziek-v10';
+const VERSION = 'bladmuziek-v11';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/ui.js', 'js/imaging.js', 'js/cropper.js', 'js/viewer.js', 'js/backup.js',
-  'js/systems.js', 'js/ocr.js',
+  'js/systems.js', 'js/ocr.js', 'js/gestures.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
@@ -24,8 +24,9 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const sameOrigin = url.origin === self.location.origin;
   const pdfLib = url.hostname === 'cdnjs.cloudflare.com' && url.pathname.includes('/pdf.js/');
-  const ocrLib = url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('tesseract');
-  if (!sameOrigin && !pdfLib && !ocrLib) return;
+  const ocrLib = url.hostname === 'cdn.jsdelivr.net' && (url.pathname.includes('tesseract') || url.pathname.includes('@mediapipe'));
+  const faceModel = url.hostname === 'storage.googleapis.com' && url.pathname.includes('mediapipe-models');
+  if (!sameOrigin && !pdfLib && !ocrLib && !faceModel) return;
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     try {

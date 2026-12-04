@@ -7,6 +7,7 @@ import { makeBackup, downloadBlob, restoreBackup } from './backup.js';
 import { applyLayout } from './systems.js';
 import { readTitleAndComposer } from './ocr.js';
 import { loadImage, warpColor } from './imaging.js';
+import { startGestures } from './gestures.js';
 
 const app = document.getElementById('app');
 let viewer = null;
@@ -581,6 +582,21 @@ async function settingsView() {
         radio('backZone', 0.33, 'Linker derde van het scherm'),
         radio('backZone', 0.2, 'Smal randje links', 'Minder kans dat je per ongeluk teruggaat.')),
       h('section', { class: 'card' },
+        h('h2', null, 'Omslaan zonder handen'),
+        h('p', { class: 'muted' }, 'De voorcamera kijkt tijdens het spelen mee naar een klein gebaar. Alles blijft op je telefoon; er worden geen beelden opgeslagen of verstuurd. Tijdens het spelen zet je het aan of uit met de knop 🙂 in de knoppenbalk.'),
+        h('h3', null, 'Gebaar'),
+        radio('gestures', 'off', 'Uit'),
+        radio('gestures', 'mouth', 'Mond kort opzij trekken (aanbevolen)', 'Lippen kort naar rechts = verder, naar links = terug. Gebeurt zelden per ongeluk.'),
+        radio('gestures', 'turn', 'Hoofd kort opzij draaien', 'Hoofd kort naar rechts = verder, naar links = terug.'),
+        h('h3', null, 'Gevoeligheid'),
+        radio('gestureSens', 'laag', 'Laag', 'Een duidelijk gebaar nodig; minst kans op per ongeluk omslaan.'),
+        radio('gestureSens', 'normaal', 'Normaal'),
+        radio('gestureSens', 'hoog', 'Hoog', 'Een klein gebaar is al genoeg.'),
+        h('h3', null, 'Richting'),
+        radio('gestureFlip', false, 'Rechts = verder'),
+        radio('gestureFlip', true, 'Links = verder', 'Kies dit als het testscherm de verkeerde kant op reageert.'),
+        h('button', { class: 'btn primary', type: 'button', style: 'margin-top:10px', onclick: testGestures }, '🎥 Testen')),
+      h('section', { class: 'card' },
         h('h2', null, 'Back-up'),
         h('p', { class: 'muted' }, 'Je bladmuziek staat alleen op deze telefoon. Maak af en toe een back-up en bewaar die bijvoorbeeld in Google Drive.'),
         h('div', { class: 'add-row' },
@@ -593,6 +609,47 @@ async function settingsView() {
           route();
         } }, 'Opslag vastzetten')),
       h('p', { class: 'muted center' }, 'Bladmuziek · fase 1')));
+}
+
+// Testscherm: laat live zien wat de camera meet en of een gebaar herkend wordt
+async function testGestures() {
+  const v = await getViewSettings();
+  const mode = v.gestures === 'off' ? 'mouth' : v.gestures;
+  const status = h('p', { class: 'muted' }, 'Camera starten…');
+  const zl = h('div', { class: 'zone l' }, '← terug'), zr = h('div', { class: 'zone r' }, 'verder →');
+  const needle = h('div', { class: 'needle' });
+  const meter = h('div', { class: 'gmeter' }, zl, zr, needle);
+  let nNext = 0, nPrev = 0;
+  const cNext = h('span', null, 'verder: 0'), cPrev = h('span', null, 'terug: 0');
+  const body = h('div', { class: 'gtest' },
+    h('p', null, mode === 'mouth'
+      ? 'Kijk naar je telefoon en trek je mond kort naar rechts, laat los, en daarna kort naar links.'
+      : 'Kijk naar je telefoon en draai je hoofd kort naar rechts, terug, en daarna kort naar links.'),
+    meter, h('div', { class: 'gcount' }, cPrev, cNext), status,
+    h('p', { class: 'muted' }, 'Gaat de naald de verkeerde kant op? Kies dan bij Richting "Links = verder". Gebeurt er te weinig of juist te veel? Pas de gevoeligheid aan.'));
+  const flash = (el) => { el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 450); };
+  // camera op de achtergrond starten terwijl het testscherm al open staat
+  let handle = null, closed = false;
+  startGestures({
+      mode, sensitivity: v.gestureSens, flip: v.gestureFlip,
+      onSignal: (s) => {
+        // naald: links = terug, rechts = verder (met de gekozen richting)
+        if (s == null) return;
+        let x = mode === 'mouth' ? s : -s;
+        if (v.gestureFlip) x = -x;
+        needle.style.left = Math.max(2, Math.min(98, 50 + x * 25)) + '%';
+      },
+      onGesture: (dir) => {
+        if (dir === 'next') { nNext++; cNext.textContent = `verder: ${nNext}`; flash(zr); }
+        else { nPrev++; cPrev.textContent = `terug: ${nPrev}`; flash(zl); }
+      },
+      onStatus: (st, msg) => {
+        status.textContent = st === 'ok' ? '✓ Gezicht gevonden' : st === 'geen-gezicht' ? 'Geen gezicht in beeld: houd je telefoon voor je.' : st === 'laden' ? 'Camera en herkenning starten… (de eerste keer duurt dit even)' : (msg || 'Er ging iets mis');
+      },
+  }).then((x) => { handle = x; if (closed) x.stop(); });
+  await dialog({ title: `Testen: ${mode === 'mouth' ? 'mond opzij' : 'hoofd opzij'}`, body, buttons: [{ label: 'Klaar', value: true, primary: true }] });
+  closed = true;
+  handle?.stop();
 }
 
 async function doBackup() {

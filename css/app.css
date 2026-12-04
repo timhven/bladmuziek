@@ -260,5 +260,29 @@ body.playing #app { display: none; }
   position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 2;
   background: rgba(31, 27, 46, .55); color: #fff; font-size: .72rem; padding: 2px 8px; border-radius: 999px; pointer-events: none;
 }
+/* camera-lampje bij omslaan met gebaren */
+.v-cam {
+  position: absolute; left: 8px; bottom: calc(env(safe-area-inset-bottom) + 8px); z-index: 2;
+  width: 14px; height: 14px; border-radius: 50%; background: #aaa; opacity: .75; pointer-events: none;
+  display: grid; place-items: center; color: #fff; font: 700 10px/1 sans-serif; transition: transform .2s, background .2s;
+}
+.v-cam[data-state="ok"] { background: #2fae63; }
+.v-cam[data-state="geen-gezicht"] { background: #e0a32f; }
+.v-cam[data-state="laden"] { background: #9d86ff; animation: pulse 1s infinite; }
+.v-cam[data-state="fout"] { background: #c2334d; }
+.v-cam[data-flash] { transform: scale(2); opacity: 1; }
+@keyframes pulse { 50% { opacity: .3; } }
+.v-msg {
+  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px);
+  background: rgba(31, 27, 46, .92); color: #fff; padding: 10px 14px; border-radius: 12px; text-align: center; font-size: .9rem;
+}
+/* testscherm gebaren */
+.gtest { display: grid; gap: 12px; }
+.gmeter { position: relative; height: 34px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.gmeter .zone { position: absolute; top: 0; bottom: 0; width: 26%; display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: var(--muted); }
+.gmeter .zone.l { left: 0; } .gmeter .zone.r { right: 0; }
+.gmeter .zone.hit { background: var(--accent); color: var(--accent-text); }
+.gmeter .needle { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -3px; border-radius: 3px; background: var(--accent); left: 50%; transition: left .06s linear; }
+.gcount { display: flex; justify-content: space-between; font-weight: 600; }
 .viewer.bump { animation: bump .35s; }
 @keyframes bump { 30% { box-shadow: inset 0 0 0 6px rgba(194, 51, 77, .5); } }
