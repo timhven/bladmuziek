@@ -102,4 +102,4 @@ export function pickFiles({ accept, multiple = false, capture } = {}) {
   });
 }
 
-export const LABEL_SUGGESTIONS = ['Aan het oefenen', 'Kan ik spelen', 'Wil ik leren', 'Favoriet', 'Voor les'];
+export const LABEL_SUGGESTIONS = ['Favoriet', 'Voor les', 'Concert', 'Kerst'];

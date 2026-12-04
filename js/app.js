@@ -88,7 +88,16 @@ function topbar(title, { back, right } = {}) {
 }
 
 // ---------- overzicht ----------
-let libState = { q: '', label: null, sort: 'recent' };
+// Twee tabbladen: stukken die je al kunt, en stukken die je nog aan het leren bent
+export const TABS = {
+  known: { name: 'Repertoire', icon: '🎼', empty: 'Nog geen stukken in je repertoire. Open een stuk en zet het op "Repertoire" zodra je het beheerst.' },
+  learning: { name: 'In studie', icon: '📖', empty: 'Geen stukken in studie. Tik op "+ Nieuw stuk" om er een toe te voegen.' },
+};
+export const statusOf = (p) => p.status || ((p.labels || []).includes('Kan ik spelen') ? 'known' : 'learning');
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* niet erg */ } };
+
+let libState = { q: '', label: null, sort: 'recent', tab: lsGet('bm-tab') === 'known' ? 'known' : 'learning' };
 
 async function libraryView() {
   const pieces = await db.getPieces();
@@ -100,7 +109,9 @@ async function libraryView() {
 
   async function renderList() {
     const q = libState.q.toLowerCase();
+    // bij zoeken door beide tabbladen heen zoeken
     let shown = pieces.filter((p) =>
+      (q || statusOf(p) === libState.tab) &&
       (!libState.label || (p.labels || []).includes(libState.label)) &&
       (!q || p.title.toLowerCase().includes(q) || (p.composer || '').toLowerCase().includes(q)));
     shown.sort(libState.sort === 'az'
@@ -113,7 +124,10 @@ async function libraryView() {
         h('p', { class: 'muted' }, 'Tik op "+ Nieuw stuk" en fotografeer je eerste bladzijde.')));
       return;
     }
-    if (!shown.length) { list.replaceChildren(h('p', { class: 'muted center' }, 'Niets gevonden.')); return; }
+    if (!shown.length) {
+      list.replaceChildren(h('p', { class: 'muted center' }, q || libState.label ? 'Niets gevonden.' : TABS[libState.tab].empty));
+      return;
+    }
     list.replaceChildren(...shown.map((p) => {
       const img = h('img', { class: 'piece-thumb', alt: '' });
       const card = h('button', { class: 'piece-card', type: 'button', onclick: () => go('#/piece/' + p.id) },
@@ -121,7 +135,8 @@ async function libraryView() {
         h('div', { class: 'piece-info' },
           h('div', { class: 'piece-title' }, p.title),
           p.composer ? h('div', { class: 'piece-composer' }, p.composer) : null,
-          h('div', { class: 'piece-meta' }, `${p.pageIds.length} ${p.pageIds.length === 1 ? 'bladzijde' : 'bladzijden'}`),
+          h('div', { class: 'piece-meta' }, `${p.pageIds.length} ${p.pageIds.length === 1 ? 'bladzijde' : 'bladzijden'}`
+            + (libState.q ? ` · ${TABS[statusOf(p)].name}` : '')),
           (p.labels || []).length ? h('div', { class: 'chips small' }, p.labels.map((l) => h('span', { class: 'chip' }, l))) : null),
         p.pageIds.length ? h('span', { class: 'play-mini', role: 'button', 'aria-label': 'Spelen', onclick: (e) => { e.stopPropagation(); go('#/play/' + p.id); } }, '▶') : null);
       if (p.cover instanceof Blob) {
@@ -153,9 +168,22 @@ async function libraryView() {
   sortSel.value = libState.sort;
   sortSel.addEventListener('change', () => { libState.sort = sortSel.value; renderList(); });
 
+  // tabbladen
+  const tabBar = h('div', { class: 'tabs', role: 'tablist' });
+  function renderTabs() {
+    tabBar.replaceChildren(...['known', 'learning'].map((key) => {
+      const n = pieces.filter((p) => statusOf(p) === key).length;
+      return h('button', { class: 'tab' + (libState.tab === key ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(libState.tab === key),
+        onclick: () => { libState.tab = key; lsSet('bm-tab', key); renderTabs(); renderList(); } },
+        h('span', { class: 'tab-icon' }, TABS[key].icon), h('span', null, TABS[key].name), h('span', { class: 'tab-count' }, String(n)));
+    }));
+  }
+  renderTabs();
+
   app.replaceChildren(
     topbar('Bladmuziek', { right: h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Instellingen', onclick: () => go('#/settings') }, '⚙') }),
     h('main', { class: 'page' },
+      tabBar,
       h('div', { class: 'toolbar' }, search, sortSel),
       allLabels.length ? chips : null,
       list),
@@ -176,7 +204,8 @@ async function newPiece() {
     ],
   });
   if (!how) return;
-  const p = { id: uid(), title: NEW_TITLE, untitled: true, composer: '', labels: [], pageIds: [], createdAt: Date.now() };
+  // een nieuw stuk komt in het tabblad dat je open hebt
+  const p = { id: uid(), title: NEW_TITLE, untitled: true, composer: '', labels: [], pageIds: [], createdAt: Date.now(), status: libState.tab };
   if (how === 'type') {
     const title = await askText('Titel', { placeholder: 'bijv. Mondscheinsonate deel 1', okLabel: 'Aanmaken' });
     if (!title) return;
@@ -283,7 +312,7 @@ async function pieceView(id) {
   app.replaceChildren(
     topbar(piece.title, { back: '#/' }),
     h('main', { class: 'page' },
-      h('section', { class: 'card' }, notice, titleIn, compIn, readBtn, h('div', { class: 'label-row' }, labels), coverRow(piece)),
+      h('section', { class: 'card' }, notice, titleIn, compIn, readBtn, statusRow(piece), h('div', { class: 'label-row' }, labels), coverRow(piece)),
       h('button', { class: 'btn primary play-big', type: 'button', disabled: !pages.length, onclick: () => go('#/play/' + piece.id + (piece.lastPosition?.page ? '/' + piece.lastPosition.page : '')) },
         pages.length ? (piece.lastPosition?.page ? `▶ Spelen (verder op blz. ${piece.lastPosition.page + 1})` : '▶ Spelen') : 'Voeg eerst bladzijden toe'),
       pages.length && piece.lastPosition?.page ? h('button', { class: 'btn link', type: 'button', onclick: () => go('#/play/' + piece.id + '/0') }, 'Vanaf het begin') : null,
@@ -299,6 +328,23 @@ async function pieceView(id) {
             await db.deletePiece(piece.id); toast('Verwijderd'); go('#/');
           }
         } }, 'Stuk verwijderen'))));
+}
+
+// ---------- Repertoire / In studie ----------
+function statusRow(piece) {
+  const row = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Tabblad' });
+  const render = () => row.replaceChildren(...['known', 'learning'].map((key) =>
+    h('button', { class: 'seg' + (statusOf(piece) === key ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(statusOf(piece) === key),
+      onclick: async () => {
+        if (statusOf(piece) === key) return;
+        piece.status = key;
+        await db.putPiece(piece);
+        render();
+        toast(`Verplaatst naar ${TABS[key].name}`);
+      } },
+    `${TABS[key].icon} ${TABS[key].name}`)));
+  render();
+  return row;
 }
 
 // ---------- voorkant (titelblad) ----------
@@ -578,4 +624,15 @@ async function doRestore() {
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-route();
+
+// Eenmalig: oude labels "Kan ik spelen" / "Aan het oefenen" omzetten naar de tabbladen Repertoire / In studie
+async function migrateStatus() {
+  const OLD = ['Kan ik spelen', 'Aan het oefenen', 'Wil ik leren'];
+  for (const p of await db.getPieces()) {
+    if (p.status && !(p.labels || []).some((l) => OLD.includes(l))) continue;
+    p.status = statusOf(p);
+    p.labels = (p.labels || []).filter((l) => !OLD.includes(l));
+    await db.putPiece(p);
+  }
+}
+migrateStatus().catch(() => {}).finally(route);
