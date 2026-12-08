@@ -1,20 +1,18 @@
 // Omslaan zonder handen: gebaren herkennen via de voorcamera.
 // Alles gebeurt op de telefoon zelf; er gaan geen camerabeelden het toestel af.
 //
-// Twee soorten gebaren:
-//  - 'turn':  echt even naar rechts/links KIJKEN. We meten de kijkrichting = stand van het hoofd
-//             plus de stand van de ogen. Beweeg je met je hele lijf mee maar blijf je lezen, dan
-//             draaien je ogen terug naar de muziek en blijft de kijkrichting op de telefoon.
-//  - 'mouth': mond kort opzij trekken.
-// Beide worden afgesteld op jouw eigen gebaar (afstellen in het testscherm): de drempel ligt
-// op een deel van jouw eigen uitslag, zodat ook een klein gebaar werkt.
+// Gebaar: echt even naar rechts/links KIJKEN. We meten de kijkrichting = stand van het hoofd
+// plus de stand van de ogen. Beweeg je met je hele lijf mee maar blijf je lezen, dan draaien
+// je ogen terug naar de muziek en blijft de kijkrichting op de telefoon.
+// Afgesteld op jouw eigen gebaar (afstellen in het testscherm): de drempel ligt op een deel
+// van jouw eigen uitslag.
 
 const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
 // drempel als deel van jouw afgestelde uitslag (1 = net zo ver als bij het afstellen)
 export const LEVELS = { laag: 0.72, normaal: 0.58, hoog: 0.45 };
-const HOLD_MS = { turn: 230, mouth: 170 };  // zo lang moet het gebaar duren
+const HOLD_MS = 230;                         // zo lang moet je opzij kijken voordat het telt
 const COOLDOWN_MS = 900;                     // minimale tijd tussen twee omslagen
 const REARM_MS = 300;                        // eerst zo lang weer neutraal
 const EYE_DEG = 30;                          // oogstand 1.0 ≈ 30 graden
@@ -22,7 +20,6 @@ const EYE_DEG = 30;                          // oogstand 1.0 ≈ 30 graden
 // standaard-afstelling als je nog niet hebt afgesteld
 export const DEFAULT_CALIB = {
   turn: { hs: -1, es: 1, base: 0, range: 28 },
-  mouth: { ms: 1, base: 0, range: 0.35 },
 };
 
 let landmarkerPromise;
@@ -44,7 +41,7 @@ async function getLandmarker() {
   return landmarkerPromise;
 }
 
-// Ruwe metingen uit één camerabeeld: hoofddraaiing (graden), oogstand (-1..1), mond (-1..1)
+// Ruwe metingen uit één camerabeeld: hoofddraaiing (graden) en oogstand (-1..1)
 export function measureRaw(result) {
   if (!result?.faceLandmarks?.[0]) return null;
   const cats = result.faceBlendshapes?.[0]?.categories || [];
@@ -60,13 +57,12 @@ export function measureRaw(result) {
     const w = lm[454].x - lm[234].x;
     if (Math.abs(w) > 1e-3) yaw = ((lm[1].x - lm[234].x) / w - 0.5) * 90;
   }
-  return { yaw, eye: eyeRight - eyeLeft, mouth: b('mouthRight') - b('mouthLeft') };
+  return { yaw, eye: eyeRight - eyeLeft };
 }
 
 // Ongeschaalde waarde voor het gekozen gebaar (positief = rechts, volgens de afstelling)
 export function rawValue(mode, m, calib) {
   if (!m) return null;
-  if (mode === 'mouth') return calib.ms * m.mouth;
   return calib.hs * m.yaw + calib.es * m.eye * EYE_DEG;
 }
 
@@ -82,7 +78,7 @@ export function normValue(mode, m, calib) {
  */
 export function createDetector({ mode = 'turn', sensitivity = 'normaal', flip = false } = {}) {
   const thr = LEVELS[sensitivity] ?? LEVELS.normaal;
-  const hold = HOLD_MS[mode] ?? 200;
+  const hold = HOLD_MS;
   let armed = true, lastFire = -1e9, calmSince = null, overSince = null, overDir = 0;
   let smooth = null;
   return {
@@ -187,16 +183,6 @@ export function computeCalibration(mode, samples) {
     return med(s.slice(0, Math.max(1, Math.ceil(s.length / 2))));
   };
   const get = (arr, k) => arr.filter(Boolean).map((m) => m[k]);
-  if (mode === 'mouth') {
-    const n = med(get(samples.neutral, 'mouth'));
-    const rAll = get(samples.right, 'mouth'), lAll = get(samples.left, 'mouth');
-    const ms = med(rAll) >= med(lAll) ? 1 : -1;
-    const r = peak(rAll.map((v) => ms * (v - n)), 1);
-    const l = peak(lAll.map((v) => ms * (v - n)), -1);
-    const range = Math.min(Math.abs(r), Math.abs(l));
-    if (!(range > 0.04) || r <= 0 || l >= 0) return { ok: false, reason: 'Het verschil tussen rechts en links was te klein. Probeer het gebaar iets duidelijker.' };
-    return { ok: true, calib: { ms, base: ms * n, range } };
-  }
   const nYaw = med(get(samples.neutral, 'yaw')), nEye = med(get(samples.neutral, 'eye'));
   const hs = med(get(samples.right, 'yaw')) >= med(get(samples.left, 'yaw')) ? 1 : -1;
   const es = med(get(samples.right, 'eye')) >= med(get(samples.left, 'eye')) ? 1 : -1;

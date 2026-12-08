@@ -42,7 +42,10 @@ async function autoFill(piece, pageCanvas, stopAt) {
 
 // ---------- instellingen ----------
 async function getViewSettings() {
-  return { ...DEFAULT_VIEW, ...((await db.getSetting('view')) || {}) };
+  const v = { ...DEFAULT_VIEW, ...((await db.getSetting('view')) || {}) };
+  // het mond-gebaar bestaat niet meer: wie dat had, krijgt "opzij kijken"
+  if (v.gestures !== 'off' && v.gestures !== 'turn') v.gestures = 'turn';
+  return v;
 }
 async function saveViewSettings(patch) {
   await db.setSetting('view', { ...(await getViewSettings()), ...patch });
@@ -586,7 +589,6 @@ async function settingsView() {
         h('p', { class: 'muted' }, 'De voorcamera kijkt tijdens het spelen mee naar een klein gebaar. Alles blijft op je telefoon; er worden geen beelden opgeslagen of verstuurd. Tijdens het spelen zet je het aan of uit met de knop 🙂 in de knoppenbalk.'),
         h('h3', null, 'Gebaar'),
         radio('gestures', 'off', 'Uit'),
-        radio('gestures', 'mouth', 'Mond kort opzij trekken (aanbevolen)', 'Lippen kort naar rechts = verder, naar links = terug. Gebeurt zelden per ongeluk.'),
         radio('gestures', 'turn', 'Kort opzij kijken', 'Even echt naar rechts kijken (hoofd én ogen) = verder, naar links = terug. Meebewegen met je lijf terwijl je blijft lezen telt niet.'),
         h('h3', null, 'Gevoeligheid'),
         radio('gestureSens', 'laag', 'Laag', 'Een duidelijk gebaar nodig; minst kans op per ongeluk omslaan.'),
@@ -614,8 +616,7 @@ async function settingsView() {
 // Testscherm: eerst afstellen op jouw gebaar, daarna live zien of het herkend wordt
 async function testGestures() {
   let v = await getViewSettings();
-  const mode = v.gestures === 'off' ? 'mouth' : v.gestures;
-  const isMouth = mode === 'mouth';
+  const mode = 'turn';
   const calibrated = () => !!v.gestureCalib?.[mode];
 
   const status = h('p', { class: 'muted' }, '');
@@ -627,9 +628,7 @@ async function testGestures() {
   const calState = h('p', { class: 'calstate' });
   const big = h('div', { class: 'calbig', hidden: true });
   const calBtn = h('button', { class: 'btn', type: 'button' }, '🎯 Afstellen op mijn gebaar');
-  const intro = h('p', null, isMouth
-    ? 'Trek je mond kort naar rechts, laat los, en daarna kort naar links.'
-    : 'Kijk kort echt naar rechts (hoofd én ogen), terug naar het scherm, en daarna naar links. Beweeg ook eens met je lijf mee terwijl je naar het scherm blijft kijken: dan hoort er niets te gebeuren.');
+  const intro = h('p', null, 'Kijk kort echt naar rechts (hoofd én ogen), terug naar het scherm, en daarna naar links. Beweeg ook eens met je lijf mee terwijl je naar het scherm blijft kijken: dan hoort er niets te gebeuren.');
   const body = h('div', { class: 'gtest' }, calState, calBtn, big, intro, meter, h('div', { class: 'gcount' }, cPrev, cNext), status,
     h('p', { class: 'muted' }, 'Gebeurt er te weinig of juist te veel? Pas de gevoeligheid aan, of stel opnieuw af.'));
   const syncCal = () => {
@@ -667,8 +666,8 @@ async function testGestures() {
     big.hidden = false;
     const text = {
       neutral: 'Kijk gewoon naar het scherm',
-      right: isMouth ? 'Trek je mond naar RECHTS en houd vast' : 'Kijk naar RECHTS (hoofd en ogen) en houd vast',
-      left: isMouth ? 'Trek je mond naar LINKS en houd vast' : 'Kijk naar LINKS (hoofd en ogen) en houd vast',
+      right: 'Kijk naar RECHTS (hoofd en ogen) en houd vast',
+      left: 'Kijk naar LINKS (hoofd en ogen) en houd vast',
     };
     const res = await recordCalibration(mode, {
       onStatus: (st, msg) => { if (st === 'fout' || st === 'laden') setStatus(st, msg); },
@@ -689,7 +688,7 @@ async function testGestures() {
   });
 
   startLive();
-  await dialog({ title: `Testen: ${isMouth ? 'mond opzij' : 'naar opzij kijken'}`, body, buttons: [{ label: 'Klaar', value: true, primary: true }] });
+  await dialog({ title: 'Afstellen en testen: opzij kijken', body, buttons: [{ label: 'Klaar', value: true, primary: true }] });
   closed = true;
   handle?.stop();
 }

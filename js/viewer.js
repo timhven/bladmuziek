@@ -169,7 +169,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
   } });
   const syncStretch = () => { stretchBtn.textContent = s.stretch > 1 ? '↔ Breed' : '↔ Origineel'; };
   syncStretch();
-  // omslaan met hoofd of mond (aan/uit)
+  // omslaan door opzij te kijken (aan/uit)
   let lastGesture = s.gestures !== 'off' ? s.gestures : 'turn';
   const gestBtn = h('button', { class: 'v-btn', type: 'button', onclick: () => {
     if (s.gestures !== 'off') { lastGesture = s.gestures; s.gestures = 'off'; } else s.gestures = lastGesture;
@@ -453,7 +453,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
   // ---------- omslaan zonder handen ----------
   let gest = null, gestToken = 0;
   async function syncGestures() {
-    gestBtn.textContent = s.gestures === 'mouth' ? '😗 Mond: aan' : s.gestures === 'turn' ? '🙂 Hoofd: aan' : '🙂 Gebaren: uit';
+    gestBtn.textContent = s.gestures === 'turn' ? '🙂 Kijken: aan' : '🙂 Kijken: uit';
     gest?.stop(); gest = null;
     const my = ++gestToken;
     if (s.gestures === 'off' || !active) { camDot.hidden = true; return; }
