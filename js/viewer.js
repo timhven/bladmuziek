@@ -459,7 +459,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     if (s.gestures === 'off' || !active) { camDot.hidden = true; return; }
     camDot.hidden = false; camDot.dataset.state = 'laden'; camDot.title = 'Camera wordt gestart…';
     const g = await startGestures({
-      mode: s.gestures, sensitivity: s.gestureSens, flip: s.gestureFlip,
+      mode: s.gestures, sensitivity: s.gestureSens, flip: s.gestureFlip, calib: s.gestureCalib,
       onGesture: (dir) => {
         if (!active) return;
         camDot.dataset.flash = dir; setTimeout(() => { delete camDot.dataset.flash; }, 400);
