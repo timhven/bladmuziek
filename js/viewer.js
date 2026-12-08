@@ -2,13 +2,15 @@
 // Twee manieren:
 //  - 'scroll': alle bladzijden onder elkaar, schermbreed; "verder" schuift een stuk op
 //  - 'page':   één bladzijde per keer, met optioneel halve-pagina-omslag
-import { h, blobUrl } from './ui.js';
+import { h, blobUrl, actionSheet, toast } from './ui.js';
+import { lineList, lineIndex, playOrder, JUMP_TYPES } from './jumps.js';
 import { applyLayout, LAYOUT_VERSION } from './systems.js';
 import { startGestures } from './gestures.js';
+import { createMetronome, createTapTempo, tempoName } from './metronome.js';
 
-export const DEFAULT_VIEW = { mode: 'scroll', snap: true, lines: 3, stretch: 2, gestures: 'off', gestureSens: 'normaal', gestureFlip: false, orient: 'landscape', step: 0.75, halfTurn: true, backZone: 0.33 };
+export const DEFAULT_VIEW = { mode: 'scroll', snap: true, lines: 3, stretch: 2, gestures: 'off', gestureSens: 'normaal', gestureFlip: false, orient: 'landscape', useJumps: true, step: 0.75, halfTurn: true, backZone: 0.33 };
 
-export function openViewer({ piece, pages, settings, start, onExit, onPosition, onSettings, onLayout }) {
+export function openViewer({ piece, pages, settings, start, onExit, onPosition, onSettings, onLayout, onJumps, onPiecePatch }) {
   const s = { ...DEFAULT_VIEW, ...settings };
   const urls = pages.map((p) => blobUrl(p.blob));
   const n = pages.length;
@@ -60,21 +62,40 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
   // mogelijk getoond (strak bijgesneden). Zo staan er altijd precies N regels in beeld.
   const slotList = h('div', { class: 'v-slots' });
   scrollBox.append(slotList);
-  let slots = []; // { page, sy, el, clip, img }
+  let slots = []; // { page, sy, line, el, clip, img }
+  let editMode = false;       // bewerken van sprongen
+  let pendingJump = null;     // sprong waarvan het doel nog gekozen moet worden
   let slotH = 0, slotN = 0;
 
   function slotsReady() {
     return s.snap && pages.every((p) => p.layoutV === LAYOUT_VERSION && (p.systems || []).length && p.systems[0].inkTop != null);
   }
+  // Regels in speelvolgorde (met herhalingen en sprongen), of in bladzijde-volgorde tijdens bewerken
+  function jumpsAsIndex(lines) {
+    return (piece.jumps || []).map((j) => ({ ...j, from: lineIndex(lines, j.from), to: j.to ? lineIndex(lines, j.to) : -1 }));
+  }
   function buildSlots() {
-    slots = [];
-    pages.forEach((p, i) => {
-      for (const sy of p.systems) {
-        const img = h('img', { class: 'v-slotimg', src: urls[i], alt: '', draggable: 'false', decoding: 'async' });
-        const clip = h('div', { class: 'v-clip' }, img);
-        const el = h('div', { class: 'v-slot' }, clip);
-        slots.push({ page: i, sy, el, clip, img });
+    const lines = lineList(pages);
+    const jumps = jumpsAsIndex(lines);
+    const order = editMode || !s.useJumps ? lines.map((_, line) => ({ line, jump: null })) : playOrder(lines.length, jumps);
+    slots = order.map(({ line, jump }, k) => {
+      const { page, sys } = lines[line];
+      const sy = pages[page].systems[sys];
+      const img = h('img', { class: 'v-slotimg', src: urls[page], alt: '', draggable: 'false', decoding: 'async' });
+      const clip = h('div', { class: 'v-clip' }, img);
+      const badges = [];
+      if (editMode) {
+        badges.push(h('span', { class: 'v-lnum' }, `regel ${line + 1}`));
+        for (const j of jumps.filter((x) => x.from === line)) {
+          badges.push(h('span', { class: 'v-jump' }, JUMP_TYPES[j.type].short + (j.to >= 0 ? ` naar regel ${j.to + 1}` : '')));
+        }
+        if (pendingJump?.from === line) badges.push(h('span', { class: 'v-jump pending' }, 'van hier…'));
+      } else if (jump) {
+        badges.push(h('span', { class: 'v-jump' }, JUMP_TYPES[jump.type].short + (jump.to >= 0 ? ` naar regel ${jump.to + 1}` : '')));
       }
+      const afterJump = !editMode && k > 0 && order[k - 1].jump && order[k - 1].jump.type !== 'fine';
+      const el = h('div', { class: 'v-slot' + (editMode ? ' editing' : '') + (afterJump ? ' after-jump' : '') }, clip, ...badges);
+      return { page, sy, line, el, clip, img };
     });
     slotList.replaceChildren(...slots.map((x) => x.el));
   }
@@ -108,6 +129,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
   function layoutContinuous() {
     const on = slotsReady();
     root.classList.toggle('slots', on);
+    jumpBtn.hidden = !on;
     if (on) layoutSlots(); else layoutScroll();
   }
 
@@ -187,18 +209,66 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     keepBar();
   } });
   const camDot = h('div', { class: 'v-cam', hidden: true, 'aria-hidden': 'true' });
+  const jumpBtn = h('button', { class: 'v-btn', type: 'button', onclick: () => { setEditMode(!editMode); } }, '↩ Sprongen');
+  const editText = h('span', { class: 'v-edit-text' });
+  const followBtn = h('button', { class: 'v-btn', type: 'button', onclick: () => {
+    s.useJumps = !s.useJumps; onSettings?.({ useJumps: s.useJumps }); syncEditBanner();
+  } });
+  const editBanner = h('div', { class: 'v-edit', hidden: true }, editText, followBtn,
+    h('button', { class: 'v-btn primary', type: 'button', onclick: () => setEditMode(false) }, 'Klaar'));
+  // ---------- metronoom ----------
+  const metro = createMetronome();
+  metro.bpm = piece.bpm || 72;
+  metro.beats = piece.beats || 4;
+  const tap = createTapTempo();
+  const bpmOut = h('span', { class: 'm-bpm' });
+  const nameOut = h('span', { class: 'm-name' });
+  const playBtn = h('button', { class: 'v-btn primary m-play', type: 'button' });
+  const beatsSel = h('select', { class: 'm-sel', 'aria-label': 'Maatsoort' },
+    ...[[1, 'geen accent'], [2, '2/4'], [3, '3/4'], [4, '4/4'], [6, '6/8']].map(([v, t]) => h('option', { value: String(v) }, t)));
+  const pulse = h('span', { class: 'm-dot' });
+  const metroBtn = h('button', { class: 'v-btn', type: 'button', onclick: () => { metroPanel.hidden = !metroPanel.hidden; syncMetro(); keepBar(); } });
+  let saveTimer;
+  const saveTempo = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => onPiecePatch?.({ bpm: metro.bpm, beats: metro.beats }), 600); };
+  const setBpm = (v) => { metro.bpm = v; syncMetro(); saveTempo(); };
+  const metroPanel = h('div', { class: 'v-metro', hidden: true },
+    playBtn,
+    h('button', { class: 'v-btn', type: 'button', 'aria-label': 'Langzamer', onclick: () => setBpm(metro.bpm - (metro.bpm > 120 ? 4 : 2)) }, '−'),
+    h('span', { class: 'm-val' }, pulse, bpmOut, nameOut),
+    h('button', { class: 'v-btn', type: 'button', 'aria-label': 'Sneller', onclick: () => setBpm(metro.bpm + (metro.bpm >= 120 ? 4 : 2)) }, '+'),
+    h('button', { class: 'v-btn', type: 'button', onclick: () => { const b = tap(); if (b) setBpm(b); } }, 'Tik'),
+    beatsSel,
+    h('button', { class: 'v-btn', type: 'button', 'aria-label': 'Sluiten', onclick: () => { metroPanel.hidden = true; syncMetro(); } }, '✕'));
+  beatsSel.value = String(metro.beats);
+  beatsSel.addEventListener('change', () => { metro.beats = Number(beatsSel.value); saveTempo(); });
+  playBtn.addEventListener('click', () => { metro.running ? metro.stop() : metro.start(); syncMetro(); });
+  metro.onBeat((b, accent) => {
+    pulse.classList.remove('on', 'acc'); void pulse.offsetWidth;
+    pulse.classList.add('on'); if (accent) pulse.classList.add('acc');
+  });
+  function syncMetro() {
+    bpmOut.textContent = String(metro.bpm);
+    nameOut.textContent = tempoName(metro.bpm);
+    playBtn.textContent = metro.running ? '■ Stop' : '▶ Start';
+    metroBtn.textContent = metro.running ? `♩ ${metro.bpm} ●` : '♩ Metronoom';
+    metroBtn.classList.toggle('on', metro.running);
+  }
+  syncMetro();
+
   const bar = h('div', { class: 'v-bar' },
     h('button', { class: 'v-btn', type: 'button', onclick: exit, 'aria-label': 'Terug' }, '←'),
     h('span', { class: 'v-title' }, piece.title),
     counter,
     linesBtn,
     stretchBtn,
+    jumpBtn,
+    metroBtn,
     gestBtn,
     orientBtn,
     modeBtn,
     h('button', { class: 'v-btn', type: 'button', onclick: () => { toggleFullscreen(); keepBar(); }, 'aria-label': 'Volledig scherm' }, '⛶'));
   const pageBadge = h('div', { class: 'v-badge' });
-  const root = h('div', { class: 'viewer' }, scrollBox, pagedBox, bar, pageBadge, camDot);
+  const root = h('div', { class: 'viewer' }, scrollBox, pagedBox, bar, pageBadge, camDot, editBanner, metroPanel);
   document.body.append(root);
   document.body.classList.add('playing');
 
@@ -388,11 +458,11 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
 
   let down = null;
   root.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.v-bar')) return;
+    if (e.target.closest('.v-bar, .v-metro, .v-edit')) return;
     down = { x: e.clientX, y: e.clientY, t: performance.now(), st: scrollBox.scrollTop };
   });
   root.addEventListener('pointerup', (e) => {
-    if (!down || e.target.closest('.v-bar')) { down = null; return; }
+    if (!down || e.target.closest('.v-bar, .v-metro, .v-edit')) { down = null; return; }
     const dx = e.clientX - down.x, dy = e.clientY - down.y, dt = performance.now() - down.t;
     const scrolled = Math.abs(scrollBox.scrollTop - down.st) > 4;
     down = null;
@@ -400,6 +470,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     if (Math.hypot(dx, dy) > 12 || dt > 600 || scrolled) return;
     const r = root.getBoundingClientRect();
     const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    if (editMode) return editTap(e);
     if (fy < 0.15 && fx > 0.25 && fx < 0.75) return toggleBar();
     if (fx < s.backZone) prev(); else next();
   });
@@ -460,6 +531,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     document.removeEventListener('visibilitychange', onVis);
     ro.disconnect();
     gest?.stop(); gest = null;
+    metro.close();
     clearTimeout(barTimer); clearTimeout(posTimer);
     lock?.release?.().catch(() => {});
     try { screen.orientation?.unlock?.(); } catch { /* niet erg */ }
@@ -467,6 +539,66 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     root.remove();
     document.body.classList.remove('playing');
     onExit?.();
+  }
+
+  // ---------- sprongen instellen ----------
+  function syncEditBanner() {
+    editText.textContent = pendingJump
+      ? `Tik nu op de regel waar je naartoe gaat (${JUMP_TYPES[pendingJump.type].name}).`
+      : 'Tik op de regel waar het teken staat (herhaalteken, D.C., D.S., Coda of Fine).';
+    followBtn.textContent = s.useJumps ? 'Sprongen volgen: aan' : 'Sprongen volgen: uit';
+  }
+  function setEditMode(on) {
+    // de regel die bovenaan staat blijft bovenaan
+    const topLine = slots[Math.min(slots.length - 1, slotIndex())]?.line ?? 0;
+    editMode = on; pendingJump = null;
+    editBanner.hidden = !on;
+    root.classList.toggle('editing', on);
+    if (on) root.classList.remove('bar-on');
+    syncEditBanner();
+    buildSlots(); layoutSlots();
+    const k = Math.max(0, slots.findIndex((x) => x.line === topLine));
+    scrollBox.scrollTop = k * slotH;
+    updateCounter();
+  }
+  function saveJumps(list) {
+    piece.jumps = list;
+    onJumps?.(list);
+    const top = scrollBox.scrollTop;
+    buildSlots(); layoutSlots();
+    scrollBox.scrollTop = top;
+  }
+  async function editTap(e) {
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.v-slot');
+    const k = slots.findIndex((x) => x.el === el);
+    if (k < 0) return;
+    const line = slots[k].line;
+    const lines = lineList(pages);
+    const ref = { page: lines[line].page, sys: lines[line].sys };
+    if (pendingJump) {
+      const j = { ...pendingJump, to: ref };
+      pendingJump = null; syncEditBanner();
+      saveJumps([...(piece.jumps || []), j]);
+      toast('Sprong opgeslagen');
+      return;
+    }
+    const here = (piece.jumps || []).filter((j) => lineIndex(lines, j.from) === line);
+    const choice = await actionSheet(`Regel ${line + 1}: wat staat er aan het eind?`, [
+      { label: '↩ Herhaling / D.C. / D.S. (terug)', value: 'back' },
+      { label: '→ Naar Coda (vooruit, 2e keer)', value: 'coda' },
+      { label: '■ Fine (einde, 2e keer)', value: 'fine' },
+      ...(here.length ? [{ label: '🗑 Sprong(en) op deze regel weghalen', value: 'del', danger: true }] : []),
+    ]);
+    if (!choice) return;
+    if (choice === 'del') { saveJumps((piece.jumps || []).filter((j) => !here.includes(j))); toast('Weggehaald'); return; }
+    const j = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type: choice, from: ref };
+    if (JUMP_TYPES[choice].needsTarget) {
+      pendingJump = j; syncEditBanner();
+      const top = scrollBox.scrollTop; buildSlots(); layoutSlots(); scrollBox.scrollTop = top;
+      return;
+    }
+    saveJumps([...(piece.jumps || []), j]);
+    toast('Fine opgeslagen');
   }
 
   // ---------- omslaan zonder handen ----------

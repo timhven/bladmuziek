@@ -1,9 +1,9 @@
 // Zorgt dat de app ook zonder internet werkt.
-const VERSION = 'bladmuziek-v14';
+const VERSION = 'bladmuziek-v15';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/ui.js', 'js/imaging.js', 'js/cropper.js', 'js/viewer.js', 'js/backup.js',
-  'js/systems.js', 'js/ocr.js', 'js/gestures.js',
+  'js/systems.js', 'js/ocr.js', 'js/gestures.js', 'js/jumps.js', 'js/metronome.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

@@ -518,6 +518,14 @@ async function playView(id, startPage) {
     piece, pages, start,
     settings: await getViewSettings(),
     onSettings: (patch) => saveViewSettings(patch),
+    onPiecePatch: async (patch) => {
+      const fresh = await db.getPiece(id);
+      if (fresh) { Object.assign(fresh, patch); await db.putPiece(fresh); }
+    },
+    onJumps: async (jumps) => {
+      const fresh = await db.getPiece(id);
+      if (fresh) { fresh.jumps = jumps; await db.putPiece(fresh); }
+    },
     onLayout: async (i, layout) => {
       const pg = await db.getPage(pages[i].id);
       if (pg) { Object.assign(pg, layout); await db.putPage(pg); }
