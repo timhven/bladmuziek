@@ -6,7 +6,7 @@ import { h, blobUrl } from './ui.js';
 import { applyLayout, LAYOUT_VERSION } from './systems.js';
 import { startGestures } from './gestures.js';
 
-export const DEFAULT_VIEW = { mode: 'scroll', snap: true, lines: 3, stretch: 2, gestures: 'off', gestureSens: 'normaal', gestureFlip: false, step: 0.75, halfTurn: true, backZone: 0.33 };
+export const DEFAULT_VIEW = { mode: 'scroll', snap: true, lines: 3, stretch: 2, gestures: 'off', gestureSens: 'normaal', gestureFlip: false, orient: 'landscape', step: 0.75, halfTurn: true, backZone: 0.33 };
 
 export function openViewer({ piece, pages, settings, start, onExit, onPosition, onSettings, onLayout }) {
   const s = { ...DEFAULT_VIEW, ...settings };
@@ -168,6 +168,15 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     keepBar();
   } });
   const syncStretch = () => { stretchBtn.textContent = s.stretch > 1 ? '↔ Breed' : '↔ Origineel'; };
+  // liggend / staand vastzetten tijdens het spelen (werkt ook als automatisch draaien uit staat)
+  const orientBtn = h('button', { class: 'v-btn', type: 'button', onclick: async () => {
+    s.orient = s.orient === 'landscape' ? 'portrait' : 'landscape';
+    onSettings?.({ orient: s.orient });
+    syncOrient();
+    await applyOrientation();
+    keepBar();
+  } });
+  const syncOrient = () => { orientBtn.textContent = s.orient === 'portrait' ? '▯ Staand' : '▭ Liggend'; orientBtn.hidden = s.orient === 'auto'; };
   syncStretch();
   // omslaan door opzij te kijken (aan/uit)
   let lastGesture = s.gestures !== 'off' ? s.gestures : 'turn';
@@ -185,6 +194,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     linesBtn,
     stretchBtn,
     gestBtn,
+    orientBtn,
     modeBtn,
     h('button', { class: 'v-btn', type: 'button', onclick: () => { toggleFullscreen(); keepBar(); }, 'aria-label': 'Volledig scherm' }, '⛶'));
   const pageBadge = h('div', { class: 'v-badge' });
@@ -429,6 +439,14 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
   document.addEventListener('visibilitychange', onVis);
   acquireLock();
 
+  // Scherm in de gekozen stand zetten. Kan alleen in volledig scherm; lukt het niet, dan blijft het zoals het is.
+  async function applyOrientation() {
+    if (!active || s.orient === 'auto' || !screen.orientation?.lock) return;
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+      await screen.orientation.lock(s.orient);
+    } catch { /* telefoon staat het niet toe: niet erg */ }
+  }
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -444,6 +462,7 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
     gest?.stop(); gest = null;
     clearTimeout(barTimer); clearTimeout(posTimer);
     lock?.release?.().catch(() => {});
+    try { screen.orientation?.unlock?.(); } catch { /* niet erg */ }
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     root.remove();
     document.body.classList.remove('playing');
@@ -481,7 +500,10 @@ export function openViewer({ piece, pages, settings, start, onExit, onPosition, 
 
   // ---------- start ----------
   // meteen volledig scherm (statusbalk en navigatiebalk weg) voor zoveel mogelijk ruimte
-  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+  // en meteen in de gekozen stand (standaard liggend)
+  syncOrient();
+  if (s.orient !== 'auto') applyOrientation();
+  else if (!document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
   syncMode();
   if (s.mode === 'scroll') {
     // de afmetingen staan al vast (layoutScroll), dus meteen naar de juiste bladzijde
